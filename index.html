@@ -183,11 +183,10 @@ footer{text-align:center;color:var(--muted);font-size:.85rem;padding:20px 0 0}
 
     <div class="card">
       <h2>📤 إرسال إجاباتك للمعلم</h2>
-      <div class="muted" style="font-size:.93rem">لازم تبعت إجاباتك علشان المعلم يصحح المقالي. اضغط الزرين بالترتيب:</div>
+      <div class="muted" style="font-size:.93rem">اضغط الزرار: هيحمّل ملف إجاباتك ويفتح لك شات واتساب مع المعلم، وبعدها أرفق الملف (📎 ← مستند) وأرسل.</div>
       <div class="acts-col">
-        <button class="green" onclick="shareFile()">1) إرسال ملف الإجابات (يفتح واتساب)</button>
-        <button class="ghost" onclick="sendWA()">2) إرسال رسالة الدرجة على واتساب</button>
-        <button class="ghost" onclick="downloadFile()">تحميل ملف الإجابات على جهازي</button>
+        <button class="green" onclick="sendWA()">📲 إرسال ملف الإجابات للمعلم على واتساب</button>
+        <button class="ghost" onclick="downloadFile()">تحميل ملف الإجابات فقط</button>
       </div>
       <div class="status" id="sendStatus"></div>
     </div>
@@ -215,7 +214,7 @@ const CFG = {
   EXAM_ID: "u5-data-2026",
   DURATION_MIN: 70,
   // رقم واتساب المعلم بصيغة دولية بدون + ولا أصفار، مثال مصر: "201012345678". لو تُرك فارغًا يختار الطالب جهة الاتصال.
-  TEACHER_WHATSAPP: "",
+  TEACHER_WHATSAPP: "201032901861",
   // (اختياري) رابط Google Apps Script لاستلام الإجابات تلقائيًا في Google Sheet
   SHEET_URL: "https://script.google.com/macros/s/AKfycbyhERCHBt1uFTJcRQl9yE9WekVJGgQFCKqkTcngrI6p84rUcagZ5BJAHA9pfsS9D5jS6g/exec"
 };
@@ -306,9 +305,10 @@ function startExam(){
   const v = $("name").value.trim().replace(/\s+/g," ");
   if(v.split(" ").length < 2 || v.length < 5){ $("nameErr").textContent = "اكتب اسمك الأول والثاني على الأقل."; return; }
   if(load() && load().name){ location.reload(); return; }
-  S = {name:v, startedAt:Date.now(), mc:{}, tf:{}, es:{}, finished:false};
+  S = {sid:"s"+Date.now().toString(36)+Math.random().toString(36).slice(2,8), name:v, startedAt:Date.now(), mc:{}, tf:{}, es:{}, finished:false};
   save();
   showExam();
+  postSheet("started");
 }
 $("name").addEventListener("keydown", e => { if(e.key==="Enter") startExam(); });
 
@@ -473,10 +473,10 @@ function fileObj(){
   const blob = new Blob(["﻿"+answersText()],{type:"text/plain;charset=utf-8"});
   return {blob, name:"اجابات-"+S.name.replace(/[^؀-ۿa-zA-Z0-9 ]/g,"").trim().replace(/ +/g,"-")+".txt"};
 }
-function downloadFile(){
+function downloadFile(quiet){
   const {blob,name} = fileObj();
   const a = document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove();
-  setStatus("تم تحميل الملف. أرسله للمعلم على واتساب.","ok");
+  if(!quiet) setStatus("تم تحميل الملف على جهازك.","ok");
 }
 async function shareFile(){
   const {blob,name} = fileObj();
@@ -492,22 +492,35 @@ async function shareFile(){
 }
 function sendWA(){
   const g = grade();
-  const msg = `نتيجة امتحان الوحدة الخامسة\nالاسم: ${S.name}\nالدرجة الآلية: ${g.total} / 40\nاختر: ${g.mc}/20 • صح وغلط: ${g.tf}/20\n(إجابات المقالي في الملف المرفق)`;
+  downloadFile(true);
+  const msg = `ده ملف إجاباتي 📎\nالاسم: ${S.name}\nالدرجة الآلية: ${g.total} / 40`;
   const base = CFG.TEACHER_WHATSAPP ? "https://wa.me/"+CFG.TEACHER_WHATSAPP : "https://wa.me/";
-  window.open(base+"?text="+encodeURIComponent(msg),"_blank");
+  setTimeout(()=>window.open(base+"?text="+encodeURIComponent(msg),"_blank"),600);
+  setStatus("تم تحميل ملف الإجابات ✔ — في شات واتساب اضغط علامة 📎 ثم «مستند» واختر الملف اللي اتحمّل، ثم أرسل.","ok");
 }
 function setStatus(t,c){ const s=$("sendStatus"); s.textContent=t; s.className="status "+(c||""); }
-async function autoPost(){
-  if(!CFG.SHEET_URL) return;
+let lastSig="";
+function buildPayload(status){
   const g = grade();
-  const payload = {name:S.name, status:S.reason||"submitted", finishedAt:new Date(S.finishedAt).toISOString(), score:g.total, mc:g.mc, tf:g.tf,
+  return {sid:S.sid, name:S.name, status:status, time:new Date().toISOString(), score:g.total, mc:g.mc, tf:g.tf,
     mcAnswers:MC.map((_,i)=>S.mc[i]===undefined?"":LET[S.mc[i]]), tfAnswers:TF.map((_,i)=>S.tf[i]===undefined?"":(S.tf[i]?"صح":"خطأ")),
     essays:ES.map((_,i)=>(S.es[i]||"").trim())};
+}
+async function postSheet(status){
+  if(!CFG.SHEET_URL || !S) return;
+  const payload = buildPayload(status);
   try{
     await fetch(CFG.SHEET_URL,{method:"POST",mode:"no-cors",keepalive:true,headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)});
-    setStatus("✔ تم إرسال إجاباتك تلقائيًا للمعلم. (يفضّل أيضًا إرسال الملف.)","ok");
-  }catch(e){ setStatus("تعذر الإرسال التلقائي، أرسل الملف عبر واتساب.","bad"); }
+    if(status!=="started" && status!=="progress") setStatus("✔ تم إرسال إجاباتك تلقائيًا للمعلم.","ok");
+  }catch(e){ if(status!=="started" && status!=="progress") setStatus("تعذر الإرسال التلقائي، أرسل الملف عبر واتساب.","bad"); }
 }
+function autoPost(){ postSheet(S.reason || "submitted"); }
+// حفظ تلقائي للإجابات في الجدول كل 20 ثانية أثناء الامتحان (يشمل المقالي)
+setInterval(()=>{
+  if(!S || S.finished || $("exam").classList.contains("hidden")) return;
+  const sig = JSON.stringify([S.mc,S.tf,S.es]);
+  if(sig!==lastSig){ lastSig=sig; postSheet("progress"); }
+}, 20000);
 
 /* ===== قفل الامتحان عند الخروج ===== */
 function lockOnLeave(){
