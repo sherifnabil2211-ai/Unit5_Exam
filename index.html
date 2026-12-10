@@ -493,7 +493,7 @@ async function shareFile(){
 function sendWA(){
   const g = grade();
   downloadFile(true);
-  const msg = `ده ملف إجاباتي 📎\nالاسم: ${S.name}\nالدرجة الآلية: ${g.total} / 40`;
+  const msg = `ده ملف إجاباتي\nالاسم: ${S.name}\nالدرجة الآلية: ${g.total} / 40`;
   const base = CFG.TEACHER_WHATSAPP ? "https://wa.me/"+CFG.TEACHER_WHATSAPP : "https://wa.me/";
   setTimeout(()=>window.open(base+"?text="+encodeURIComponent(msg),"_blank"),600);
   setStatus("تم تحميل ملف الإجابات ✔ — في شات واتساب اضغط علامة 📎 ثم «مستند» واختر الملف اللي اتحمّل، ثم أرسل.","ok");
